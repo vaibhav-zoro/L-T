@@ -2,6 +2,7 @@
 import type { Item, Model, Offcut, Progress, StageId, State } from './types.ts';
 import { STAGE } from './stages.ts';
 import { startedAfter } from './work.ts';
+import { partsArea } from './stock.ts';
 
 export interface WorkRequest { unit: string; stage: StageId; ids: string[]; action: 'start' | 'finish' | 'hold' | 'resume' | 'undo'; note?: string; offcut?: { L: number; W: number } }
 export interface WorkResult { items: Record<string, Progress>; offcut?: Offcut; log: string }
@@ -31,8 +32,9 @@ export function recordWork(state: State, m: Model, r: WorkRequest, by: string, n
     if (r.stage !== 'cut' || r.ids.length > 1 || !p?.L) throw new Error('An offcut can only be saved for one plate nest at a time.');
     if (!(W > 0)) throw new Error('Enter the length and width of the offcut.');
     if (L > Math.max(p.L, p.W) || W > Math.min(p.L, p.W)) throw new Error(`The offcut is larger than the plate (${p.L} × ${p.W} mm).`);
+    const left = (p.L * p.W) / 1e6 - partsArea(i.nest!); if ((L * W) / 1e6 > left + 0.01) throw new Error(`The offcut is ${((L * W) / 1e6).toFixed(1)} m², but only ${Math.max(0, left).toFixed(1)} m² of the plate is left after the parts of this nest.`);
     const root = p.code.replace(/-C\d+$/, ''), n = Math.max(0, ...Object.values(state.offcuts).map((o) => o.code.startsWith(root + '-C') ? +o.code.slice(root.length + 2) || 0 : 0)) + 1;
-    offcut = { id: newId, code: `${root}-C${n}`, from: p.code, th: p.th, gr: p.gr, L, W, unit: r.unit, nest: i.id, at: now };
+    offcut = { id: newId, code: `${root}-C${n}`, from: p.code, th: p.th, gr: p.gr, L, W, unit: r.unit, nest: i.id, at: now, ...(p.grin && p.grin !== 'added' ? { grin: p.grin } : {}) };
   }
   const what = r.ids.length === 1 ? stage.items.find((x) => x.id === r.ids[0])!.label : `${r.ids.length} items`;
   return { items, offcut, log: `${PAST[r.action]} ${what} in ${STAGE[r.stage].name.toLowerCase()}, unit ${r.unit}${r.action === 'hold' ? `: ${note}` : ''}${offcut ? `. Offcut ${offcut.code} saved` : ''}` };

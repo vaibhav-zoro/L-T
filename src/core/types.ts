@@ -18,7 +18,8 @@ export interface StoredNest {
   m: number;       // total length of parts, metres
   kg: number;
   parts: string[];
-  scrap: boolean;  // the part list says it is cut from scrap
+  scrap: boolean;  // the part list says every part is cut from scrap
+  mixed?: string;  // its rows do not agree on the material
 }
 export interface Panel { id: string; kg: number; n: number; nests: string[]; subs: string[] }
 export interface Subassembly { id: string; kg: number; n: number; nests: string[] }
@@ -45,6 +46,7 @@ export interface Setup {
   norms?: Partial<Record<StageId, number>>; bays?: Partial<Record<StageId, number>>;
   extra?: Record<string, { sup?: number; pad?: boolean }>;
   dates?: Record<string, string>;                    // planned dates changed by the planner
+  grades?: Record<string, string>;                   // approved stock grades for a nest grade, separated by commas
   ack?: Record<string, string>;                      // file notes marked as checked
 }
 export type PlanDates = Partial<Record<StageId, [string, string]>>;
@@ -52,14 +54,17 @@ export interface SavedPlan { at: string; u: Record<string, PlanDates> }
 
 export interface Progress { s?: string | null; f?: string | null; h?: string | null; r?: string | null; by?: string | null }
 export interface AddedStock { id: string; plate: boolean; th: number; sec: string; gr: string; L: number; W: number; q: number; code: string; loc?: string; at: string }
-export interface Offcut { id: string; code: string; from: string; th: number; gr: string; L: number; W: number; unit: string; nest: string; at: string }
+export interface Offcut { id: string; code: string; from: string; th: number; gr: string; L: number; W: number; unit: string; nest: string; at: string; grin?: string }
 export interface Drawing { id: string; name: string; aid: string; unit: string; doc: string; at: string }
 export interface LogEntry { t: string; w: string; x: string; u?: string }
+
+/** Size and material of a plate at the moment it was confirmed. */
+export interface Snapshot { th: number; sec: string; gr: string; L: number; W: number; grin: string }
 
 export interface State {
   setup: Setup | null; norms: NormList | null; ifc: UnitList | null; stock: StockList | null; prio: PriorityList | null; plan: SavedPlan | null;
   units: Record<string, PartList>;
-  match: Record<string, { m: Record<string, { k: string; code: string } | null> }>;
+  match: Record<string, { m: Record<string, { k: string; code: string; p?: Snapshot | null } | null> }>;
   progress: Record<string, { items: Record<string, Progress> }>;   // key: unit_stage
   added: Record<string, AddedStock>;
   offcuts: Record<string, Offcut>;
@@ -83,7 +88,10 @@ export interface Nest extends StoredNest {
   rank: number; match: MatchState; piece?: Piece;
   exact?: boolean;     // the nest is named after this stock code
   options?: Piece[];   // the same code in more than one delivery
-  note?: string;       // why the app did not pick the named plate
+  grades?: string[];   // other grades approved for this nest
+  note?: string;       // why a person must decide
+  warn?: string;       // the match works, but look at it
+  problem?: string;    // already issued, but wrong
 }
 
 export type ItemState = 'done' | 'hold' | 'run' | 'ready' | 'wait';
@@ -104,7 +112,7 @@ export interface StageInfo {
   late: number; status: Status; why: string;
 }
 export interface Check { id: 'part' | 'stock' | 'match' | 'docs' | 'qty' | 'plan'; name: string; state: 'ok' | 'part' | 'no' | 'na'; text: string; brief: string }
-export interface Shortage { key: string; nest: Nest; plate: boolean; q: number; L: number; W: number; need: string; min: string }
+export interface Shortage { key: string; nest: Nest; plate: boolean; q: number; need: string; min: string }
 export interface Unit {
   u: string; date: string; docs: [string, string][]; wt: number; priority: number;
   part?: PartList; nests: Nest[]; mt: number; matchCount: Record<MatchState, number>;

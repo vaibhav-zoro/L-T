@@ -54,7 +54,7 @@ Use HTTPS when people sign in from outside your own network.
 
 ## The main rules
 
-1. **Material.** A nest named after a stock code gets that plate. Otherwise the app picks a fitting offcut, then the smallest plate of the same thickness and grade that fits. Central planning confirms each match.
+1. **Material.** A nest named after a stock code gets that plate. Otherwise the app picks the smallest free offcut or plate of the same thickness and an allowed grade that fits. Central planning confirms each match. After every upload the app checks confirmed plates again.
 2. **Order.** Units go by planned date. Nests follow the priority sheet, if there is one.
 3. **Dates.** A stage starts when the stages before it are finished and a bay is free. It lasts its quantity divided by the daily norm.
 4. **Ready.** An item can start when everything it is made from is finished.

@@ -4,6 +4,7 @@ import { emptyState } from './types.ts';
 import { addDays, dayOf } from './dates.ts';
 import { buildModel } from './model.ts';
 import { draftPlan } from './plan.ts';
+import { matchRecord } from './stock.ts';
 
 export function exampleState(now = new Date()): State {
   const today = dayOf(now), at = (daysAgo: number, h: number, m = 0) => { const d = new Date(now); d.setDate(d.getDate() - daysAgo); d.setHours(h, m, 0, 0); return d.toISOString(); };
@@ -28,7 +29,7 @@ export function exampleState(now = new Date()): State {
     stock: { name: 'Example stock list.xlsx', date: '', issues: [], rows: [plates(1, 8, 24), plates(2, 12, 16), plates(3, 16, 5), { ...plates(4, 0, 18), plate: false, gr: 'S355J2', W: 0, sec: 'HP160X8', grin: '0002', loc: 'Yard 1, Bay 9', pre: '' }] },
   };
   s.recv = { 101: { d: Object.fromEntries(DOCS.map((_, j) => [`EX-U101-S0${j + 1}`, today])) }, 102: { d: Object.fromEntries(DOCS.slice(0, 4).map((_, j) => [`EX-U102-S0${j + 1}`, today])) } };
-  const match: State['match'][string]['m'] = {}; for (const n of buildModel(s, today).byId['101'].nests) if (n.piece) match[n.id] = { k: n.piece.k, code: n.piece.code }; s.match['101'] = { m: match };
+  const match: State['match'][string]['m'] = {}; for (const n of buildModel(s, today).byId['101'].nests) if (n.piece) match[n.id] = matchRecord(n.piece); s.match['101'] = { m: match };
   const m = buildModel(s, today); s.plan = { at: at(9, 10), u: draftPlan(m) };
   const record = (stage: StageId, list: string[], make: (i: number) => Progress | null) => { const items: Record<string, Progress> = {}; list.forEach((id, i) => { const p = make(i); if (p) items[id] = { by: m.users[m.assign[stage]], ...p }; }); s.progress[`101_${stage}`] = { items }; };
   const panels = s.units['101'].panels, order = ['BHD1', 'BHD2', 'DK0/P1', 'BHD3', 'DK0/P2', 'BHD4', 'DK1/P1', 'DK1/P2'], nests = order.flatMap((id) => panels.find((p) => p.id === id)!.nests).filter((n) => match[n]), pl = nests.filter((n) => !n.includes('HP')), pr = nests.filter((n) => n.includes('HP'));

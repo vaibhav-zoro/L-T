@@ -10,9 +10,9 @@ export function buildModel(state: State, today: string): Model {
   const setup = state.setup || {}, base = team(8), norms = Object.fromEntries(STAGES.map((s) => [s.id, s.norm])) as Record<StageId, number>;
   Object.assign(norms, state.norms?.norms, setup.norms);
 
-  const units = listUnits(state), loaded = units.filter((u) => u.part), stock = listStock(state.stock?.rows || [], Object.values(state.added), Object.values(state.offcuts));
+  const units = listUnits(state), loaded = units.filter((u) => u.part), stock = listStock(state), grades = (gr: string) => (setup.grades?.[gr] || '').split(',').map((g) => g.trim()).filter(Boolean);
   const rank = nestRank(state);
-  for (const u of loaded) u.nests = u.part!.nests.map((n) => ({ ...n, rank: rank(u.u, n.id, n.parts), match: 'short' as MatchState })).sort((a, b) => a.rank - b.rank || +b.plate - +a.plate || (a.id < b.id ? -1 : 1));
+  for (const u of loaded) u.nests = u.part!.nests.map((n) => ({ ...n, grades: grades(n.gr), rank: rank(u.u, n.id, n.parts), match: 'short' as MatchState })).sort((a, b) => a.rank - b.rank || +b.plate - +a.plate || (a.id < b.id ? -1 : 1));
   const { usedBy, barUse } = matchStock(state, loaded, stock);
 
   const m: Model = {

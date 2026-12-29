@@ -6,6 +6,7 @@ import { jobsNow, projectShare, runningNow, type Job } from '../../core/insight.
 import { STAGE } from '../../core/stages.ts';
 import type { Missing, Model } from '../../core/types.ts';
 import { useStock } from '../stock.tsx';
+import { matchRecord } from '../../core/stock.ts';
 import { date } from '../parts.tsx';
 import { UploadList } from './Files.tsx';
 
@@ -19,7 +20,7 @@ export function JobButton({ j }: { j: Job }) {
   return <button onClick={() => go('work', { unit: j.unit, stage: j.stage!, show: j.kind === 'hold' ? 'hold' : 'ready' })}>Open</button>;
 }
 export function confirmAll(b: ReturnType<typeof useApp>['b'], m: Model, unit: string) {
-  const list = m.byId[unit].nests.filter((n) => n.match === 'suggested'); return b.patch('match', unit, { m: Object.fromEntries(list.map((n) => [n.id, { k: n.piece!.k, code: n.piece!.code }])) }, `Confirmed ${plural(list.length, 'match', 'matches')} for unit ${unit}`);
+  const list = m.byId[unit].nests.filter((n) => n.match === 'suggested'); return b.patch('match', unit, { m: Object.fromEntries(list.map((n) => [n.id, matchRecord(n.piece!)])) }, `Confirmed ${plural(list.length, 'match', 'matches')} for unit ${unit}`);
 }
 export function MissingButton({ x }: { x: Missing }) {
   const { planner, go, pick } = useApp(), stock = useStock(); if (!planner) return null;

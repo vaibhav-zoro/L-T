@@ -1,17 +1,23 @@
 // What is there, what is missing, what can be done now, and how each user is doing.
-import type { Check, Item, Missing, Model, Page, Shortage, StageId, StageInfo, State, Unit } from './types.ts';
+import type { Check, Item, Missing, Model, Nest, Page, Shortage, StageId, StageInfo, State, Unit } from './types.ts';
 import { addDays, dayOfStamp, daysBetween } from './dates.ts';
 import { STAGE, STAGES, STATUS } from './stages.ts';
-import { materialName } from './stock.ts';
+import { barNeed, materialName, stockDay } from './stock.ts';
 import { plannedShare, shareDone } from './plan.ts';
 
 export const count = (n: number, one: string, many = one + 's') => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 const whole = (n: number) => Math.ceil(n).toLocaleString('en-US');
 
 export function listShortages(u: Unit): Shortage[] {
-  const by: Record<string, Shortage> = {};
-  for (const n of u.nests) if (n.match === 'short') { const key = materialName(n), x = (by[key] ||= { key, nest: n, plate: n.plate, q: 0, L: 0, W: 0, need: '', min: '' }); x.q++; x.L = Math.max(x.L, n.L); x.W = Math.max(x.W, n.W); }
-  return Object.values(by).map((x) => ({ ...x, need: count(x.q, x.plate ? 'plate' : 'bar'), min: x.plate ? `At least ${whole(x.L)} × ${whole(x.W)} mm` : `Longest nest ${whole(x.L)} mm` }));
+  const by: Record<string, { nest: Nest; list: Nest[] }> = {};
+  for (const n of u.nests) if (n.match === 'short') (by[materialName(n)] ||= { nest: n, list: [] }).list.push(n);
+  return Object.entries(by).map(([key, { nest, list }]) => ({ key, nest, plate: nest.plate, q: list.length, need: count(list.length, nest.plate ? 'plate' : 'bar'), min: nest.plate ? `At least ${plateSizes(list)} mm` : `Longest nest ${whole(Math.max(...list.map(barNeed)))} mm` }));
+}
+/** The sizes that cover every nest. A size that fits on another one is left out, and sizes of different nests are not mixed. */
+function plateSizes(list: Nest[]) {
+  const all = list.map((n) => [Math.max(n.L, n.W), Math.min(n.L, n.W)]).sort((a, b) => b[0] - a[0] || b[1] - a[1]), out: number[][] = [];
+  for (const s of all) if (!out.some((o) => o[1] >= s[1])) out.push(s);
+  return out.slice(0, 3).map(([L, W]) => `${whole(L)} × ${whole(W)}`).join(' or ') + (out.length > 3 ? ' and more' : '');
 }
 
 /** The six things a unit needs. */
@@ -32,6 +38,8 @@ export function checkUnit(state: State, u: Unit): Check[] {
 export function listMissing(state: State, m: Model): Missing[] {
   const out: Missing[] = [], add = (group: string, level: Missing['level'], unit: string, title: string, detail: string, to: Page, act: string, more: Partial<Missing> = {}) => out.push({ group, level, unit, title, detail, to, act, ...more });
   if (!state.stock) add('Files', 'stop', '', 'Stock list', 'Plates and bars cannot be matched without it.', 'files', 'Upload');
+  const listed = stockDay(state.stock), age = listed ? daysBetween(m.today, listed) : 0;
+  if (age > 30) add('Files', 'soon', '', 'A newer stock list', `The list is ${count(age, 'day')} old. Plates used since then without this app still count as free.`, 'files', 'Upload');
   if (!state.ifc) add('Files', 'stop', '', 'Fabrication file', 'It gives the units, their priority and their documents.', 'files', 'Upload');
   if (!m.loaded.length) add('Files', 'stop', '', 'Unit part list', 'It gives the parts, nests and panels. Add at least one.', 'files', 'Upload');
   if (!state.norms) add('Files', 'optional', '', 'Report format', 'Standard daily norms are used until it is uploaded.', 'files', 'Upload');
@@ -39,7 +47,10 @@ export function listMissing(state: State, m: Model): Missing[] {
   for (const u of m.loaded) {
     if (u.finished) continue; const c = u.matchCount, miss = u.docs.filter(([id]) => !u.gotDoc[id]);
     if (state.stock) for (const s of u.shortages) add('Material', 'stop', u.u, `${s.need} of ${s.key}`, `${s.min}. Nothing free in stock fits.`, 'materials', 'Add stock', { shortage: s });
-    if (c.choose) add('Decisions', 'stop', u.u, `${count(c.choose, 'plate')} to choose`, 'The nest is named after a stock code that needs a check.', 'materials', 'Choose');
+    if (c.choose) add('Decisions', 'stop', u.u, `${count(c.choose, 'plate')} to choose`, 'The app found something to check, such as a confirmed plate that no longer fits.', 'materials', 'Choose');
+    const wrong = u.nests.filter((n) => n.problem), full = u.nests.filter((n) => n.warn && n.match === 'confirmed' && !(u.stages[n.plate ? 'cut' : 'pcut']?.items || []).some((i) => i.id === n.id && i.s));
+    if (wrong.length) add('Decisions', 'stop', u.u, `${count(wrong.length, 'issued plate')} to check`, wrong.slice(0, 3).map((n) => `${n.id}: ${n.problem}`).join(' '), 'materials', 'Open');
+    if (full.length) add('Decisions', 'soon', u.u, `${count(full.length, 'confirmed match', 'confirmed matches')} to look at`, `${full.slice(0, 4).map((n) => n.id).join(', ')}${full.length > 4 ? ' and more' : ''}. ${full[0].warn}`, 'materials', 'Open');
     if (c.suggested) add('Decisions', 'stop', u.u, `${count(c.suggested, 'match', 'matches')} to confirm`, 'Stores cannot issue a plate until its match is confirmed.', 'materials', 'Confirm');
     if (miss.length || (!u.docs.length && !u.files.length)) add('Drawings', 'soon', u.u, miss.length ? count(miss.length, 'document') : 'Drawings', miss.length ? miss.map((d) => d[1] || d[0]).join(', ') + '.' : 'No drawing has been uploaded for this unit.', 'files', 'Add', { docs: miss });
     if (!state.setup?.extra?.[u.u]) add('Quantities', 'soon', u.u, 'Supports and padeyes', 'They are not in the part list. Enter them, or enter 0 if there are none.', 'schedule', 'Enter');
@@ -61,7 +72,7 @@ export function jobsNow(state: State, m: Model, units: Unit[]): Job[] {
   for (const u of units) {
     const c = u.matchCount;
     if (c.suggested) out.push({ who: -1, kind: 'confirm', unit: u.u, n: c.suggested, title: `Confirm ${count(c.suggested, 'match', 'matches')}`, detail: 'The app has picked a plate or bar for each nest', late: false });
-    if (c.choose) out.push({ who: -1, kind: 'choose', unit: u.u, n: c.choose, title: `Choose ${count(c.choose, 'plate')}`, detail: 'The stock code needs a check', late: false });
+    if (c.choose) out.push({ who: -1, kind: 'choose', unit: u.u, n: c.choose, title: `Choose ${count(c.choose, 'plate')}`, detail: 'Something about the plate needs a check', late: false });
   }
   if (m.loaded.length && !state.plan) out.push({ who: -1, kind: 'plan', unit: '', n: 1, title: 'Save the plan', detail: 'This fixes the planned dates', late: false });
   for (const u of units) for (const s of STAGES) {

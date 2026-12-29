@@ -14,7 +14,7 @@ export function MissingPage() {
     {m.units.length > 0 && <section><h2>What each unit has</h2><Table className="has" cols={[{ t: 'Unit' }, ...m.units[0].checks.map((c) => ({ t: c.name }))]} rows={m.units.slice(0, units.n).map((u) => ({ key: u.u, cells: [<Link to="units" params={{ u: u.u, tab: 'needs' }}>{u.u}</Link>, ...u.checks.map((c) => <span className={`has-${c.state}`} title={c.text}>{c.state === 'na' ? '' : c.brief}</span>)] }))} />{units.more}</section>}
     <Logic rules={[
       ['Stops work', 'A nest without a plate or bar, a match that is not confirmed, or a needed file. The stations cannot go on without it.'],
-      ['Material shortage', 'Nests are taken in priority order. Each takes the smallest free plate of the same thickness and grade that its largest part fits on and that has enough area for all its parts. Nests left without a plate are counted by material.'],
+      ['Material shortage', 'Nests are taken in priority order. Each takes the smallest free plate of the same thickness and an allowed grade that its largest part fits on and that has enough area for all its parts. An earlier pick moves to another plate when that covers one more nest. Nests left without a plate are counted by material.'],
       ['Needed soon', 'Drawings are compared with the document list in the fabrication file. Supports and padeyes are not in the part list, so someone has to enter them.'],
       ['Units with everything', 'All six columns of the table below are complete.'],
     ]} example={m.loaded[0] && `Unit ${m.loaded[0].u} has ${m.loaded[0].nests.length} nests. ${m.loaded[0].nests.length - m.loaded[0].matchCount.short} have stock and ${m.loaded[0].matchCount.short} do not.`} />

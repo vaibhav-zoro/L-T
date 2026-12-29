@@ -1,5 +1,6 @@
 // Recognises each Excel file by its headings and turns it into a record.
 import type { Issue, NormList, Panel, PartList, PriorityList, StageId, StockList, StockRow, StoredNest, Subassembly, UnitList } from './types.ts';
+import { barLine } from './stock.ts';
 import { readXlsx, type Cell, type Sheet } from './xlsx.ts';
 
 type Imported =
@@ -49,7 +50,7 @@ export function importFile(bytes: Uint8Array, name: string): Imported {
 }
 
 function partList(g: Row[], top: number, c: Cols, name: string): Imported {
-  const nests: Record<string, StoredNest> = {}, panels: Record<string, Panel> = {}, subs: Record<string, Subassembly> = {}, issues: Issue[] = [];
+  const nests: Record<string, StoredNest> = {}, panels: Record<string, Panel> = {}, subs: Record<string, Subassembly> = {}, issues: Issue[] = [], kinds: Record<string, Set<string>> = {}, scrap: Record<string, number> = {}, lines: Record<string, number> = {};
   let rows = 0, kg = 0, noNest = 0, unit = '';
   for (let r = top + 1; r < g.length; r++) {
     const a = g[r]; if (!a) continue; if (!a[c.nest]) { if (a[c.asm] && a[c.part]) noNest++; continue; }
@@ -57,7 +58,9 @@ function partList(g: Row[], top: number, c: Cols, name: string): Imported {
     const asm = str(a[c.asm]), id = str(a[c.nest]), part = str(a[c.part]), L = num(a[c.L]), W = num(a[c.W]), q = num(a[c.q]) || 1, w = num(a[c.kg]);
     unit ||= unitNo(asm.split('/')[0]) || unitNo(id); rows++; kg += w;
     const n = (nests[id] ||= { id, plate, th: plate ? num(a[c.th]) : 0, sec: plate ? '' : cleanSection(a[c.th]), gr: cleanGrade(a[c.gr]), L: 0, W: 0, n: 0, m: 0, kg: 0, parts: [], scrap: false });
-    n.L = Math.max(n.L, L); n.W = Math.max(n.W, W); n.n += q; n.m += (L * q) / 1000; n.kg += w; if (!n.parts.includes(part)) n.parts.push(part); if (/scrap|offcut/i.test(str(a[c.rem]))) n.scrap = true;
+    n.L = Math.max(n.L, L); n.W = Math.max(n.W, W); n.n += q; n.m += (L * q) / 1000; n.kg += w; if (!n.parts.includes(part)) n.parts.push(part); 
+    lines[id] = (lines[id] || 0) + 1; if (/scrap|offcut/i.test(str(a[c.rem]))) scrap[id] = (scrap[id] || 0) + 1;
+    (kinds[id] ||= new Set()).add(`${plate ? `${num(a[c.th])} mm` : cleanSection(a[c.th])} ${cleanGrade(a[c.gr])}`);
     // assembly names read unit/panel/part of panel/.../T1, for example U100/DK0/P1/TG/T1
     const s = asm.split('/'), inPanel = !!s[2] && (/^P\d/i.test(s[2]) || /^DK/i.test(s[1])), pid = inPanel ? `${s[1]}/${s[2]}` : s[1] || s[0];
     const p = (panels[pid] ||= { id: pid, kg: 0, n: 0, nests: [], subs: [] }); p.kg += w; p.n += q; if (!p.nests.includes(id)) p.nests.push(id);
@@ -66,6 +69,10 @@ function partList(g: Row[], top: number, c: Cols, name: string): Imported {
   }
   if (!rows) throw new Error('The part list has headings but no rows with a nesting name.'); if (!unit) throw new Error('The unit number could not be read from the assembly names.');
   if (noNest) issues.push({ t: `${noNest} parts have no nesting name`, d: 'They are left out until the part list gives them one.' });
+  for (const n of Object.values(nests)) {
+    n.scrap = scrap[n.id] === lines[n.id]; if (scrap[n.id] && !n.scrap) issues.push({ t: `Nest ${n.id} is only partly from scrap`, d: `${scrap[n.id]} of its ${lines[n.id]} rows say scrap. The app looks for a plate or bar for the whole nest.` });
+    if (kinds[n.id].size > 1) { n.mixed = `Its rows have different materials: ${[...kinds[n.id]].join(', ')}. Correct the part list, or choose a plate yourself.`; issues.push({ t: `Nest ${n.id} mixes materials`, d: [...kinds[n.id]].join(', ') + '. One nest is cut from one plate or bar.' }); }
+  }
   const round = <T extends { kg: number }>(o: Record<string, T>) => Object.values(o).map((x) => ({ ...x, kg: Math.round(x.kg * 10) / 10 }));
   const data: PartList = { unit, name, rows, kg: Math.round(kg), nests: round(nests).map((n) => ({ ...n, m: Math.round(n.m * 100) / 100 })), panels: round(panels), subs: round(subs), issues };
   return { kind: 'units', id: unit, data, text: `Part list for unit ${unit}: ${data.nests.length} nests, ${data.panels.length} panels` };
@@ -76,7 +83,7 @@ function stockList(g: Row[], top: number, c: Cols, name: string): Imported {
   for (let r = 1; r < top; r++) for (const v of g[r] || []) date = str(v).match(/DATE\s*:?\s*(.+)/i)?.[1].trim() || date;
   for (let r = top + 1; r < g.length; r++) {
     const a = g[r], d = str(a?.[c.desc]); if (!a || !d) continue; const find = (re: RegExp) => num(d.match(re)?.[1]);
-    const plate = /^\s*plate/i.test(d) || num(a[c.th]) > 0, code = str(a[c.code]).trim(), q = num(a[c.dq]) || num(a[c.q]), hold = Math.max(0, q - (c.ok ? num(a[c.ok]) : q));
+    const plate = /^\s*plate/i.test(d) || num(a[c.th]) > 0, code = str(a[c.code]).trim(), order = num(a[c.q]), q = c.dq ? num(a[c.dq]) : order, hold = Math.max(0, q - (c.ok ? num(a[c.ok]) : q));
     const x: StockRow = { id: 'r' + r, line: str(a[c.line]) || String(r), plate, gr: cleanGrade(a[c.gr]), th: plate ? num(a[c.th]) || find(/Thickness\s*:?\s*([\d.]+)/i) : 0, W: num(a[c.W]) || find(/Width\s*:?\s*([\d.]+)/i), L: num(a[c.L]) || find(/Length\s*:?\s*([\d.]+)/i), sec: plate ? '' : cleanSection(d.match(/Profile\s*:\s*([^,]+)/i)?.[1] ?? ''), q, hold, iss: num(a[c.iss]), grin: str(a[c.grin]).split('/').pop()!, loc: [a[c.loc], a[c.rack]].filter(Boolean).map(str).join(', ').replace(/\s+/g, ' ').trim(), uom: str(a[c.uom]), pre: '', from: 1, w: 3, desc: d.split(',').slice(0, 3).join(',').slice(0, 90) };
     const m = code.match(/^(.*?\D)(\d+)(?:\s*To\s*.*\D(\d+))?$/i);
     if (m) { x.pre = m[1]; x.from = +m[2]; x.w = m[2].length; if (!plate) x.to = +(m[3] || m[2]); }
@@ -85,8 +92,17 @@ function stockList(g: Row[], top: number, c: Cols, name: string): Imported {
       else { x.pre = `L${x.line}-`; issues.push({ t: `Line ${x.line} has plates without a stock code`, d: `${q} plates, ${x.th} mm ${x.gr}. The app names them ${x.pre}001 onwards.` }); }
       if (hold) issues.push({ t: `${hold} ${hold > 1 ? 'plates' : 'plate'} on line ${x.line} not accepted yet`, d: `${x.th} mm ${x.gr}. The accepted quantity is lower than the delivered quantity, so the app leaves ${hold} out.` });
     }
+    if (!plate) {
+      const b = barLine(x); if (hold) issues.push({ t: `Part of line ${x.line} is not accepted yet`, d: `${hold} ${x.uom || 'pieces'} of ${b.sec} ${x.gr} are left out.` });
+      if (b.unit !== 'pieces') issues.push(b.unit === 'metres' && b.L ? { t: `Line ${x.line} is counted in metres`, d: `${q} m of ${b.sec} ${x.gr} count as ${b.pieces(q)} bars of ${b.L} mm.` } : { t: `The bars on line ${x.line} cannot be counted`, d: `The quantity is ${q} ${x.uom} and ${b.unit === 'metres' ? 'no bar length is given' : 'not a number of bars'}. Use Add stock to enter the bars.` });
+    }
+    if (c.dq && order > q) issues.push({ t: `Line ${x.line} is not fully delivered`, d: `${q} of ${order} ordered have arrived. Only those count as stock.` });
+    if (plate && x.iss) issues.push({ t: `${x.iss} issued on line ${x.line}, without their codes`, d: 'The app takes the lowest codes as issued, after the plates that were issued here.' });
     rows.push(x);
   }
+  const at: Record<string, string[]> = {}; for (const x of rows) if (x.plate) for (let i = 0; i < x.q; i++) { const k = `${x.pre}${x.from + i}, GRIN ${x.grin}`; (at[k] ||= []).push(x.line); }
+  const twins = new Set(Object.entries(at).filter(([, l]) => l.length > 1).map(([k, l]) => `lines ${l.join(' and ')} (${k.split(',')[0].replace(/\d+$/, '')}, ${k.split(', ')[1]})`));
+  for (const t of twins) issues.push({ t: 'Two lines use the same stock codes and GRIN', d: `${t[0].toUpperCase()}${t.slice(1)}. Check the location before issuing, because the code alone does not tell the plates apart.` });
   if (!rows.length) throw new Error('The stock list has headings but no material rows.');
   const again = Object.keys(lines).filter((k) => lines[k] > 1); if (again.length) issues.push({ t: 'The same stock codes are used in more than one delivery', d: `${again.join(', ')}. The app adds the GRIN number to each plate so they stay separate.` });
   return { kind: 'stock', data: { name, date, rows, issues }, text: `Stock list: ${rows.length} lines, ${rows.filter((r) => r.plate).reduce((a, r) => a + r.q, 0).toLocaleString('en-US')} plates` };
