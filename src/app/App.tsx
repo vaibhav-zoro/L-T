@@ -31,6 +31,8 @@ export function App() {
 
 function Shell() {
   const { page, m, planner, role, setRole, account, example, closeExample, b, go, busy, upload } = useApp(), View = VIEW[page], [drag, setDrag] = useState(false), groups = planner ? PLANNER : STATION;
+  const viewing = account?.role === -1 && !example && !planner; // central planning looking at the app as another user
+  const viewAs = <Field label="Viewing as"><select id="role" value={role} onChange={(e) => setRole(+e.target.value)}><option value={-1}>Central planning</option>{m.users.map((u, i) => <option key={i} value={i}>{u}</option>)}</select></Field>;
   useEffect(() => { document.title = page === 'overview' ? 'Fabrication tracker' : `${NAME[page]} - Fabrication tracker`; document.querySelector('nav.menu [aria-current=page]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }, [page]);
   const stop = m.missing.filter((x) => x.level === 'stop').length, ready = m.loaded.reduce((a, u) => a + Object.entries(u.stages).reduce((t, [id, s]) => t + (planner || m.assign[id as 'cut'] === role ? s.count.ready + s.count.hold : 0), 0), 0), match = m.loaded.reduce((a, u) => a + u.matchCount.suggested + u.matchCount.choose, 0);
   const badge: Partial<Record<Page, number>> = { missing: stop, work: ready, ...(planner ? { materials: match } : {}) }, tell: Partial<Record<Page, string>> = { missing: 'stop work', work: 'to do', materials: 'to confirm' };
@@ -39,11 +41,12 @@ function Shell() {
     <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')!.focus(); }}>Skip to the page</a>
     <aside><button className="brand" onClick={() => go(planner ? 'overview' : 'work')}><svg viewBox="0 0 40 24" aria-hidden="true"><path d="M5 18h8L25 6h10" /><circle cx="9" cy="18" r="4.5" /><circle cx="31" cy="6" r="4.5" /></svg>Fabrication tracker</button>
       <nav className="menu" aria-label="Pages">{groups.map(([t, list]) => <div key={t}><span>{t}</span>{list.map((p) => <button key={p} data-page={p} aria-current={p === page ? 'page' : undefined} onClick={() => go(p)}>{p === 'work' && !planner ? 'My work' : p === 'performance' && !planner ? 'My dashboard' : NAME[p]}{badge[p] ? <b className={p === 'missing' ? 'red' : ''} title={`${badge[p]} ${tell[p]}`}>{badge[p]! > 999 ? '999+' : badge[p]}</b> : null}</button>)}</div>)}</nav>
-      <div className="person">{account && !example ? <><b>{account.name}</b><small>{account.role === -1 ? 'Central planning' : m.users[account.role]}</small><button className="link" onClick={() => b.api!('POST', 'sign-out', {}).then(() => location.reload())}>Sign out</button></> : <Field label="Viewing as"><select id="role" value={role} onChange={(e) => setRole(+e.target.value)}><option value={-1}>Central planning</option>{m.users.map((u, i) => <option key={i} value={i}>{u}</option>)}</select></Field>}<small className="saved" aria-live="polite">{example ? 'Example, not saved' : b.kind === 'browser' ? 'Not saved' : busy ? 'Saving' : 'All changes saved'}</small></div></aside>
+      <div className="person">{account && !example ? <><b>{account.name}</b>{account.role === -1 ? viewAs : <small>{m.users[account.role]}</small>}<button className="link" onClick={() => b.api!('POST', 'sign-out', {}).then(() => location.reload())}>Sign out</button></> : viewAs}<small className="saved" aria-live="polite">{example ? 'Example, not saved' : b.kind === 'browser' ? 'Not saved' : busy ? 'Saving' : 'All changes saved'}</small></div></aside>
     <main id="main" tabIndex={-1}>
       {example && <div className="banner"><span><b>This is an example with made-up data.</b> Try anything. Nothing is saved.</span><button onClick={closeExample}>Close the example</button></div>}
       {!example && b.kind === 'browser' && <div className="banner bad"><span><b>Nothing here is being saved.</b> The app is not connected to its server, so your data is lost when this tab closes.</span></div>}
-      <div className="page" key={page}><View /></div></main>
+      {viewing && <div className="banner"><span><b>You are viewing as {m.users[role]}.</b> This is the real project. Work you record here is saved under your own name.</span><button onClick={() => setRole(-1)}>Back to central planning</button></div>}
+      <div className="page" key={`${page} ${role}`}><View /></div></main>
     {drag && <div className="dropzone"><b>Drop the files to add them</b></div>}
   </div>;
 }

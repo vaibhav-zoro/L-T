@@ -16,7 +16,7 @@ export function Team() {
     <Logic rules={[
       ['Users and stages', 'The stages follow the proposed report format. With 6 or 7 users, some users record more stages.'],
       ['What each user can do', 'Central planning uploads files, confirms plates, sets the plan and can record any stage. The other users record only their own stages and can read everything else.'],
-      ['Sign-in', b.kind === 'server' ? 'Each person has an account with a password. The server checks the role on every change and stamps the time itself.' : 'In this view, "Viewing as" only changes what you see. It is not a password. The version on your own server has accounts.'],
+      ['Sign-in', b.kind === 'server' ? 'Each person has an account with a password. The server checks the role on every change and stamps the time itself. Central planning can use "Viewing as" to see the app as any other user.' : 'In this view, "Viewing as" only changes what you see. It is not a password. The version on your own server has accounts.'],
     ]} />
   </>;
 }

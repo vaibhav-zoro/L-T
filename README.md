@@ -30,7 +30,7 @@ npm run build
 npm start
 ```
 
-Open http://localhost:3000. The first person to open it creates the central planning account, so do this before you share the address. Then add an account for each station under **Team**.
+Open http://localhost:3000. The first person to open it creates the central planning account, so do this before you share the address. Then add an account for each station under **Team**. Central planning can pick another user under **Viewing as** to see and do what that user can.
 
 To look around first, press **See an example**. It uses made-up data and saves nothing.
 
