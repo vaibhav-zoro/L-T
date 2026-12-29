@@ -1,0 +1,36 @@
+import { useApp } from '../store.tsx';
+import { Head, Link, Logic, plural, Table, Tag, time } from '../parts.tsx';
+import type { Issue, MainId } from '../../core/types.ts';
+import { today } from '../../core/dates.ts';
+import { priorityTemplate } from '../../core/reports.ts';
+
+export function UploadList() {
+  const { uploads, clearUploads } = useApp(); if (!uploads.length) return null;
+  return <section aria-live="polite"><ul className="uploads">{uploads.map((u, i) => <li key={i} className={u.bad ? 'bad' : u.busy ? 'busy' : 'ok'}><i>{u.bad ? '!' : u.busy ? '' : '✓'}</i><b>{u.name}</b><span>{u.text}</span></li>)}</ul>{uploads.every((u) => !u.busy) && <button onClick={clearUploads}>Hide this list</button>}</section>;
+}
+export function UploadBox() {
+  const { pick, planner } = useApp(); if (!planner) return null;
+  return <><div className="drop"><div><b>Drop files here, or choose them</b><small>Excel lists (.xlsx) and drawings (PDF, PNG, JPG). You can add them all at once.</small></div><button className="main" onClick={pick}>Choose files</button></div>
+    <UploadList /></>;
+}
+export function Files() {
+  const { state, m, b, run, ask, planner } = useApp(), ack = state.setup?.ack || {}, parts = Object.values(state.units).sort((a, z) => (m.byId[a.unit]?.priority || 0) - (m.byId[z.unit]?.priority || 0));
+  const kinds: [MainId, string, string, boolean, string][] = [['stock', 'Stock list', 'Plates and bars in the yard, with stock codes and GRIN', true, state.stock ? `${plural(state.stock.rows.length, 'line')}, ${plural(state.stock.rows.filter((r) => r.plate).reduce((a, r) => a + r.q, 0), 'plate')}` : ''], ['ifc', 'Fabrication file', 'Units, planned dates and document numbers', true, state.ifc ? plural(state.ifc.units.length, 'unit') : ''], ['norms', 'Report format', 'Daily norms of each stage', false, state.norms ? plural(Object.keys(state.norms.norms).length, 'norm') : ''], ['prio', 'Priority sheet', 'Which nests or parts come first', false, state.prio ? plural(state.prio.rows.length, 'row') : '']];
+  const issues = [...kinds.flatMap(([id, t]) => ((state[id] as { issues?: Issue[] } | null)?.issues || []).map((i) => ({ ...i, file: t }))), ...parts.flatMap((p) => (p.issues || []).map((i) => ({ ...i, file: `Part list ${p.unit}` })))].map((i) => { let h = 0; for (const c of i.file + i.t + i.d) h = (h * 31 + c.charCodeAt(0)) | 0; return { ...i, id: 'n' + (h >>> 0).toString(36) }; }), left = issues.filter((i) => !ack[i.id]).length, drawings = Object.values(state.drawings);
+  const drop = (title: string, text: string, job: () => Promise<unknown>, done: string) => ask({ title, body: <p>{text}</p>, ok: 'Remove', danger: true, onOk: () => run(job, done) });
+  const saveTemplate = () => run(() => b.saveFile('Priority sheet.xlsx', priorityTemplate(m.loaded[0])), 'Priority sheet saved');
+  return <><Head title="Files" text="The app reads everything from these files. Upload a newer file to replace an old one." />
+    <UploadBox />
+    <section><h2>Project files</h2><Table cols={[{ t: 'File' }, { t: 'What is in it' }, { t: 'Status' }, { t: '', n: true }]} rows={kinds.map(([id, t, d, need, text]) => { const f = state[id] as { name?: string; at?: string } | null; return { key: id, cells: [<><b>{t}</b><small>{f?.name || d}</small></>, text || '', f ? <Tag s="done">{f.at ? `Uploaded ${time(f.at)}` : 'Uploaded'}</Tag> : <Tag s={need ? 'late' : 'plain'}>{need ? 'Needed' : 'Optional'}</Tag>, !planner ? '' : f ? <button className="link" onClick={() => drop(`Remove the ${t.toLowerCase()}?`, 'What the app reads from it disappears until you upload it again. Recorded work is kept.', () => b.remove('main', id, `Removed the ${t.toLowerCase()}`), `${t} removed`)}>Remove</button> : id === 'prio' && m.loaded.length ? <button onClick={saveTemplate}>Get a blank sheet</button> : ''] }; })} /></section>
+    <section><h2>Unit part lists <em>{parts.length || ''}</em></h2>{parts.length ? <Table cols={[{ t: 'Unit' }, { t: 'File' }, { t: 'Nests', n: true }, { t: 'Panels', n: true }, { t: 'Weight', n: true }, { t: '', n: true }]} rows={parts.map((p) => ({ key: p.unit, cells: [<Link to="units" params={{ u: p.unit }}>Unit {p.unit}</Link>, <small>{p.name}</small>, p.nests.length, p.panels.length, `${(p.kg / 1000).toFixed(1)} MT`, planner ? <button className="link" onClick={() => drop(`Remove the part list of unit ${p.unit}?`, 'The unit leaves the plan until you upload it again. Recorded work is kept.', () => b.remove('units', p.unit, `Removed the part list of unit ${p.unit}`), 'Part list removed')}>Remove</button> : ''] }))} /> : <p className="dim">None yet. Upload one file for each unit.</p>}</section>
+    {issues.length > 0 && <section><h2>Things to check in the files <em>{left || ''}</em></h2><ul className="list wide">{issues.sort((a, z) => +!!ack[a.id] - +!!ack[z.id]).map((i) => <li key={i.id} className={ack[i.id] ? 'quiet' : ''}><div><b>{i.t}</b><small>{i.file}. {i.d}</small></div>{ack[i.id] ? <Tag s="done">Checked</Tag> : planner && <button onClick={() => run(() => b.patch('main', 'setup', { ack: { [i.id]: today() } }))}>Mark checked</button>}</li>)}</ul></section>}
+    <section><h2>Drawings <em>{drawings.length || ''}</em></h2>{drawings.length ? <Table cols={[{ t: 'File' }, { t: 'Unit' }, { t: 'Document' }, { t: '', n: true }]} rows={drawings.sort((a, z) => (a.at < z.at ? 1 : -1)).map((d) => { const url = b.drawingUrl(d.aid), docs = m.byId[d.unit]?.docs || []; return { key: d.id, cells: [url ? <a href={url} target="_blank" rel="noreferrer">{d.name}</a> : d.name, planner ? <select aria-label={`Unit of ${d.name}`} value={d.unit} onChange={(e) => run(() => b.patch('drawings', d.id, { unit: e.target.value, doc: '' }))}><option value="">Choose</option>{m.units.map((u) => <option key={u.u}>{u.u}</option>)}</select> : d.unit, planner && docs.length ? <select aria-label={`Document of ${d.name}`} value={d.doc} onChange={(e) => run(() => b.patch('drawings', d.id, { doc: e.target.value }))}><option value="">Other</option>{docs.map(([n, t]) => <option key={n} value={n}>{t || n}</option>)}</select> : docs.find(([n]) => n === d.doc)?.[1] || d.doc, planner ? <button className="link" onClick={() => drop('Remove this drawing?', d.name, () => b.remove('drawings', d.id, `Removed drawing ${d.name}`), 'Drawing removed')}>Remove</button> : ''] }; })} /> : <p className="dim">None yet.{b.upload ? '' : ' Drawings cannot be uploaded in this view.'}</p>}</section>
+    <Logic rules={[
+      ['Recognising a file', 'By its column headings, not its name. A part list has assembly, part and nesting names. A stock list has a stock code, description and grade. The fabrication file has unit numbers and planned dates.'],
+      ['Unit of a part list', 'Taken from the assembly names. Uploading the same unit again replaces its list and keeps the recorded work.'],
+      ['Single plates', 'A stock line such as K08A001 To K08A100 becomes 100 plates. Plates not accepted yet are left out.'],
+      ['Linking drawings', 'If the file name contains a document number from the fabrication file, the drawing is linked to it and marked received. A unit number in the name links it to the unit.'],
+      ['Things to check', 'Differences the app found while reading, such as code ranges that do not match their quantity. They do not stop work.'],
+    ]} />
+  </>;
+}

@@ -1,0 +1,8 @@
+node_modules/
+dist/
+data/
+*.xlsx
+*.xls
+*.log
+.env
+.DS_Store
